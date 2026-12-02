@@ -41,6 +41,7 @@ namespace ClubClash
         [NonSerialized] public InputFrame? TestInputOne, TestInputTwo;
         [NonSerialized] public Vector2? TestTouchPoint;
         public static readonly Rect TitleBattleRect=new Rect(371,308,258,83), TitlePracticeRect=new Rect(651,308,258,83), TitleLocalRect=new Rect(371,530,538,68);
+        public static readonly Rect TitleSoundRect=new Rect(22,131,203,62);
         public static readonly Rect TitleSettingsRect=new Rect(22,30,152,61), TitleHelpRect=new Rect(1106,30,152,61), BackRect=new Rect(16,8,160,96);
         public static readonly Rect SelectionPanelRect=new Rect(374,86,532,410), SelectionStartRect=new Rect(392,394,496,96);
         public static readonly Rect PlayerSideRect=new Rect(24,128,326,364), OpponentSideRect=new Rect(930,128,326,364), RandomOpponentRect=new Rect(930,8,326,96);
@@ -80,7 +81,7 @@ namespace ClubClash
                 if(CurrentBattle.Phase==BattlePhase.Countdown)return Mathf.Max(1,Mathf.CeilToInt(CurrentBattle.Countdown)).ToString();
                 if(CurrentBattle.Phase==BattlePhase.RoundOver || (CurrentBattle.Phase==BattlePhase.MatchOver && roundAge<=ResultDelay))
                     return CurrentBattle.RoundWinner<0?"DRAW":CurrentBattle.Fighters[0].Hp<=0 || CurrentBattle.Fighters[1].Hp<=0?"KO":"TIME";
-                return CurrentBattle.Phase==BattlePhase.Fight && fightBanner>0?"FIGHT":"";
+                return CurrentBattle.Phase==BattlePhase.Fight && fightBanner>0?"Fight!!":"";
             }
         }
         public string ResultCaption => CurrentBattle==null || CurrentBattle.Winner<0 ? "DRAW" : CurrentBattle.Winner==0 ? "WIN" : "LOSE";
@@ -115,7 +116,7 @@ namespace ClubClash
             Visuals=gameObject.AddComponent<BattleRenderer>();Visuals.SetVisible(false);
             PlayerOne=PlayableId(PlayerPrefs.GetString("ccu.p1","boxing"));PlayerTwo=PlayableId(PlayerPrefs.GetString("ccu.p2","soccer"));
             Stage=(StageId)Mathf.Clamp(PlayerPrefs.GetInt("ccu.stage",0),0,2);Difficulty=(CpuDifficulty)Mathf.Clamp(PlayerPrefs.GetInt("ccu.difficulty",3),1,5);
-            int legacyEnabled=PlayerPrefs.GetInt("ccu.muted",0)==1?0:1;
+            int legacyEnabled=PlayerPrefs.GetInt("ccu.muted",1)==1?0:1;
             musicEnabled=PlayerPrefs.GetInt("ccu.music",legacyEnabled)==1;effectsEnabled=PlayerPrefs.GetInt("ccu.effects",legacyEnabled)==1;debug=false;
             LoadLeague();
             StartStoneStore();
@@ -173,7 +174,7 @@ namespace ClubClash
             CurrentBattle.Update(battleDelta,TestInputOne??p1,TestInputTwo??InputFrame.Empty);
             TickBattleCallouts(CurrentBattle,battleDelta);
             if(CurrentBattle.Paused)return;
-            if(lastPhase!=CurrentBattle.Phase){lastPhase=CurrentBattle.Phase;roundAge=0;if(lastPhase==BattlePhase.Fight && Mode!=BattleMode.Practice)fightBanner=.6f;}
+            if(lastPhase!=CurrentBattle.Phase){lastPhase=CurrentBattle.Phase;roundAge=0;if(lastPhase==BattlePhase.Fight && Mode!=BattleMode.Practice)fightBanner=.90f;}
             fightBanner=Mathf.Max(0,fightBanner-Time.unscaledDeltaTime);
             if(CurrentBattle.Phase==BattlePhase.RoundOver){roundAge+=Time.unscaledDeltaTime;if(roundAge>ResultDelay)CurrentBattle.NextRound();}
             if(CurrentBattle.Phase==BattlePhase.MatchOver){roundAge+=Time.unscaledDeltaTime;ResolveLeagueResult();RecordCompletedReviewMatch();}
@@ -362,7 +363,8 @@ namespace ClubClash
             {
                 if(ScreenState==GameScreen.Title)
                 {
-                    if(StoryTitleRect.Contains(p))OpenLeague();
+                    if(TitleButtonTouchRect(TitleSoundRect).Contains(p))ToggleTitleSound();
+                    else if(StoryTitleRect.Contains(p))OpenLeague();
                     else if(TitleButtonTouchRect(TrainingTitleRect).Contains(p))OpenTraining();
                     else if(TitleButtonTouchRect(ShopTitleRect).Contains(p))OpenStoneShop();
                     else if(TitleButtonTouchRect(TitleSettingsRect).Contains(p))OpenSettings();
@@ -397,6 +399,22 @@ namespace ClubClash
             if(PauseRect.Contains(p)){Pause(true);return true;}if(Mode==BattleMode.Practice && InCircle(PracticeClubRect,p)){OpenPracticePicker();return true;}return false;
         }
         void ApplyAudio(){Visuals.SetMusicEnabled(musicEnabled);Visuals.SetEffectsEnabled(effectsEnabled);}
+        void ToggleTitleSound()
+        {
+            int channels = (musicEnabled ? 1 : 0) | (effectsEnabled ? 2 : 0);
+            if (channels != 0)
+            {
+                PlayerPrefs.SetInt("ccu.lastSoundChannels", channels);
+                channels = 0;
+            }
+            else channels = Mathf.Clamp(PlayerPrefs.GetInt("ccu.lastSoundChannels", 3), 1, 3);
+            musicEnabled = (channels & 1) != 0;
+            effectsEnabled = (channels & 2) != 0;
+            PlayerPrefs.SetInt("ccu.music", musicEnabled ? 1 : 0);
+            PlayerPrefs.SetInt("ccu.effects", effectsEnabled ? 1 : 0);
+            ApplyAudio();
+            PlayerPrefs.Save();
+        }
         public void ToggleMusic(){musicEnabled=!musicEnabled;Visuals.SetMusicEnabled(musicEnabled);PlayerPrefs.SetInt("ccu.music",musicEnabled?1:0);PlayerPrefs.Save();}
         public void ToggleEffects(){effectsEnabled=!effectsEnabled;Visuals.SetEffectsEnabled(effectsEnabled);PlayerPrefs.SetInt("ccu.effects",effectsEnabled?1:0);PlayerPrefs.Save();}
         public void ToggleDebug(){debug=!debug;Visuals.SetDebug(debug);PlayerPrefs.SetInt("ccu.debug",debug?1:0);PlayerPrefs.Save();}
@@ -457,6 +475,8 @@ namespace ClubClash
         void DrawTitle()
         {
             MenuBackground(true);DrawLogo();Button(TitleSettingsRect,"設定",panel);Button(TitleHelpRect,"操作",panel);
+            bool soundOn = musicEnabled || effectsEnabled;
+            Button(TitleSoundRect,soundOn ? "サウンド ON" : "サウンド OFF",soundOn ? cyan : panel,new GUIStyle(button){fontSize=23});
             Portrait(new Rect(7,229,339,432),"boxing",false,true);
             Portrait(new Rect(934,229,339,432),"soccer",true,true);
             Board(new Rect(354,160,572,536),line);
@@ -621,8 +641,8 @@ namespace ClubClash
         }
         void Banner(string value)
         {
-            bool ko = value == "KO", fight = value == "FIGHT";
-            float age = fight ? .6f-fightBanner : ko ? roundAge : 1;
+            bool ko = value == "KO", fight = value == "Fight!!";
+            float age = fight ? .90f-fightBanner : ko ? roundAge : 1;
             float settle = 1 - Mathf.Clamp01(age / .21f);
             float fade = fight ? Mathf.Clamp01(fightBanner/.12f) : 1;
             var before = GUI.matrix;

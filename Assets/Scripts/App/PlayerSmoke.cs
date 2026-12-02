@@ -313,12 +313,12 @@ namespace ClubClash
             }
             game.PlayerOne="baseball";game.PlayerTwo="boxing";yield return Photo("selection");yield return Tap(GameController.SelectionStartRect.center);
             Check("configured-cpu-match-starts",game.InBattle && game.Mode==BattleMode.Cpu && game.CurrentBattle.Difficulty==CpuDifficulty.Level3 && game.CurrentBattle.EffectiveCpuPersonality!=CpuPersonality.Random && game.CurrentBattle.Stage==StageId.Gym);
-            Check("countdown-three-music-silent",game.CurrentBattle.Phase==BattlePhase.Countdown && !MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-3");
-            yield return new WaitForSeconds(1.01f);Check("countdown-two-music-silent",!MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-2");
-            yield return new WaitForSeconds(1.01f);Check("countdown-one-music-silent",!MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-1");
+            Check("countdown-three-music-playing",game.CurrentBattle.Phase==BattlePhase.Countdown && MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-3");
+            yield return new WaitForSeconds(1.01f);Check("countdown-two-music-playing",MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-2");
+            yield return new WaitForSeconds(1.01f);Check("countdown-one-music-playing",MusicPlaying() && game.CurrentBattle.Time==60);yield return Photo("countdown-1");
             float fightDeadline=Time.realtimeSinceStartup+2;
             while(game.CurrentBattle.Phase==BattlePhase.Countdown && Time.realtimeSinceStartup<fightDeadline)yield return null;
-            yield return null;Check("cpu-match-fight-phase",game.CurrentBattle.Phase==BattlePhase.Fight);Check("music-starts-on-fight",MusicPlaying() && MusicSource().timeSamples<MusicSource().clip.frequency);yield return Photo("fight");
+            yield return null;Check("cpu-match-fight-phase",game.CurrentBattle.Phase==BattlePhase.Fight);Check("music-continues-through-fight",MusicPlaying() && MusicSource().timeSamples>=2*MusicSource().clip.frequency && game.BattleBannerCaption=="Fight!!");yield return Photo("fight");
             var musicSource=MusicSource();Check("music-preloaded-loop",musicSource.loop && musicSource.clip.loadType==AudioClipLoadType.DecompressOnLoad);
             if(deferAudioDevice)
             {
@@ -343,7 +343,7 @@ namespace ClubClash
             Check("pause-button-freezes-time",game.CurrentBattle.Paused && game.CurrentBattle.Time==clock);Check("pause-freezes-bgm-position",!MusicPlaying() && musicSource.timeSamples==pausedSamples);yield return Photo("pause");
             yield return Tap(GameController.PauseResumeRect.center);Check("pause-resume-button",!game.CurrentBattle.Paused);Check("resume-continues-bgm",MusicPlaying() && musicSource.timeSamples>=pausedSamples && musicSource.timeSamples<pausedSamples+musicSource.clip.frequency);
             game.CurrentBattle.Fighters[1].Hp=0;yield return new WaitForSeconds(.15f);Check("ko-awards-round",game.CurrentBattle.Wins[0]==1);Check("first-ko-slows-game",game.PresentationTimeScale==.2f);Check("ko-replaces-fight-banner",game.BattleBannerCaption=="KO");yield return Photo("ko-round1");Check("round-end-stops-bgm",!MusicPlaying());
-            yield return new WaitForSeconds(5f);Check("next-round-restarts",game.CurrentBattle.Round==2 && game.CurrentBattle.Phase==BattlePhase.Fight);Check("next-fight-restarts-bgm-from-start",MusicPlaying() && MusicSource().timeSamples<MusicSource().clip.frequency);
+            yield return new WaitForSeconds(5f);Check("next-round-restarts",game.CurrentBattle.Round==2 && game.CurrentBattle.Phase==BattlePhase.Fight);Check("next-round-plays-from-countdown",MusicPlaying() && MusicSource().timeSamples>=2*MusicSource().clip.frequency);
             game.CurrentBattle.Fighters[1].Hp=0;yield return new WaitForSeconds(.15f);Check("final-ko-slows-game",game.PresentationTimeScale==.2f);Check("final-ko-visible-before-result",game.BattleBannerCaption=="KO");yield return Photo("ko-round2");yield return new WaitForSeconds(1.9f);Check("two-wins-match-result",game.CurrentBattle.Phase==BattlePhase.MatchOver && game.CurrentBattle.Winner==0);Check("match-result-stops-bgm",!MusicPlaying());
             Check("result-player-win",game.ResultCaption=="WIN");yield return Photo("result");
             var resultAds=new ResultAdProbe();game.SetResultAdService(resultAds);var completedMatch=game.CurrentBattle;

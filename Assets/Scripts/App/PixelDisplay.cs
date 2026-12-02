@@ -34,10 +34,15 @@ namespace ClubClash
             {'V',Rows("10001/10001/10001/10001/10001/01010/00100")},
             {'S',Rows("01111/10000/10000/01110/00001/00001/11110")},
             {'.',Rows("00000/00000/00000/00000/00000/00100/00100")},
+            {'!',Rows("00100/00100/00100/00100/00100/00000/00100")},
+            {'i',Rows("00100/00000/01100/00100/00100/00100/01110")},
+            {'g',Rows("00000/01111/10001/10001/01111/00001/01110")},
+            {'h',Rows("10000/10000/10110/11001/10001/10001/10001")},
+            {'t',Rows("01000/01000/11110/01000/01000/01001/00110")},
             {' ',Rows("00000/00000/00000/00000/00000/00000/00000")}
         };
         static Texture2D atlas;
-        const int GlyphStride = 6, AtlasWidth = ('Z' - ' ' + 1) * GlyphStride;
+        const int GlyphStride = 6, AtlasWidth = ('z' - ' ' + 1) * GlyphStride;
         static string[] Rows(string value){return value.Split('/');}
         static void EnsureAtlas()
         {
@@ -69,8 +74,8 @@ namespace ClubClash
             float x=box.center.x-columns*pixel*.5f,y=box.center.y-7*pixel*.5f;Color previous=GUI.color;GUI.color=color;
             for(int i=0;i<value.Length;i++)
             {
-                char glyph = char.ToUpperInvariant(value[i]);
-                if (glyph < ' ' || glyph > 'Z') continue;
+                char glyph = glyphs.ContainsKey(value[i]) ? value[i] : char.ToUpperInvariant(value[i]);
+                if (glyph < ' ' || glyph > 'z') continue;
                 Rect uv = new Rect((glyph - ' ') * GlyphStride / (float)AtlasWidth, 0, 5f/AtlasWidth, 1);
                 GUI.DrawTextureWithTexCoords(new Rect(x + i * GlyphStride * pixel, y, 5 * pixel, 7 * pixel), atlas, uv);
             }

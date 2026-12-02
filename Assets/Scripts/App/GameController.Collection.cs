@@ -111,8 +111,9 @@ namespace ClubClash
                 levelAfter=after;
                 levelUpClub=trainingClub;
                 levelUpStarted=Time.unscaledTime;
+                Visuals.AudioDiagnostics.PlayLevelUp();
             }
-            Visuals.AudioDiagnostics.PlayReward((int)selectedStone, true);
+            else Visuals.AudioDiagnostics.PlayReward((int)selectedStone, true);
             fusionCount = 1;
             SaveLeague();
         }
@@ -200,31 +201,46 @@ namespace ClubClash
                 float ray=110+i%3*18;
                 ArcadeSkin.Line(center+direction*ray,center+direction*(ray+36+reveal*27),Opacity(gold,i%2==0?.48f:.22f),i%2==0?4:2);
             }
+            // A second burst lands with the last chord, as the final level settles.
+            float burst=Mathf.Clamp01((age-.85f)/1.0f);
+            if (burst>0 && burst<1)
+            {
+                for (int i=0;i<28;i++)
+                {
+                    Vector2 direction=Radial(i*2.39996f);
+                    Vector2 pos=center+Vector2.Scale(direction,new Vector2(128,82))*(.55f+burst*1.23f);
+                    float size=(i%4+2)*(1-burst);
+                    Fill(new Rect(pos.x,pos.y,size*2,size),Opacity(i%3==0?cyan:gold,1-burst));
+                }
+            }
             float jump=Mathf.Sin(reveal*Mathf.PI)*23;
-            Portrait(new Rect(463,137-jump,354,277),levelUpClub);
+            Portrait(new Rect(463,137-jump,354,277),levelUpClub,false,true);
             Caption(new Rect(372,409,536,36),Catalog.Get(levelUpClub).Name,25,cyan,true);
             int visibleLevel=Mathf.RoundToInt(Mathf.Lerp(levelBefore,levelAfter,reveal));
             Caption(new Rect(364,446,552,73),"Lv."+levelBefore+"  →  Lv."+visibleLevel,59,cream,true);
 
             int a=levelBefore,b=levelAfter;
-            DrawLevelStat(new Rect(158,174,266,90),"攻撃",Mathf.RoundToInt(100*ClubTraining.AttackScale(a, levelUpClub))+"%  →  "+
-                Mathf.RoundToInt(100*ClubTraining.AttackScale(b, levelUpClub))+"%");
-            DrawLevelStat(new Rect(158,279,266,90),"防御  /  被ダメージ軽減",
+            DrawLevelStat(new Rect(158,174,266,90),age-.32f,"攻撃",ClubTraining.AttackRating(a,levelUpClub)+"  →  "+ClubTraining.AttackRating(b,levelUpClub));
+            DrawLevelStat(new Rect(158,279,266,90),age-.52f,"防御  /  被ダメージ軽減",
                 ((1-ClubTraining.DamageScale(a, levelUpClub))*100).ToString("0.0")+"%  →  "+((1-ClubTraining.DamageScale(b, levelUpClub))*100).ToString("0.0")+"%");
-            DrawLevelStat(new Rect(855,174,266,90),"体力",
+            DrawLevelStat(new Rect(855,174,266,90),age-.72f,"体力",
                 (120*ClubTraining.HealthScale(a, levelUpClub)).ToString("0.0")+"  →  "+(120*ClubTraining.HealthScale(b, levelUpClub)).ToString("0.0"));
-            DrawLevelStat(new Rect(855,279,266,90),"ガード最大値",
+            DrawLevelStat(new Rect(855,279,266,90),age-.92f,"ガード最大値",
                 (100*ClubTraining.GuardStaminaScale(a, levelUpClub)).ToString("0.0")+"  →  "+(100*ClubTraining.GuardStaminaScale(b, levelUpClub)).ToString("0.0"));
-            Caption(new Rect(855,371,266,32),"ガード崩れ復帰   "+ClubTraining.GuardRecovery(a, levelUpClub).ToString("0.000")+"秒 → "+
+            if (age>=.92f) Caption(new Rect(855,371,266,32),"ガード崩れ復帰   "+ClubTraining.GuardRecovery(a, levelUpClub).ToString("0.000")+"秒 → "+
                 ClubTraining.GuardRecovery(b, levelUpClub).ToString("0.000")+"秒",16,cyan,true);
             if (a<ClubTraining.AbilityLevel && b>=ClubTraining.AbilityLevel)
                 Caption(new Rect(238,527,804,40),"特殊能力「"+ClubAbility.For(levelUpClub).Name+"」解放",24,gold,true);
             Choice(new Rect(470,580,340,59),"決定",orange,age>.48f?()=>levelUpClub=null:(Action)null);
         }
 
-        void DrawLevelStat(Rect r,string label,string value)
+        void DrawLevelStat(Rect r,float age,string label,string value)
         {
-            Board(r,cyan);
+            if (age<0) return;
+            float progress=Mathf.SmoothStep(0,1,age/.25f);
+            r.y+=(1-progress)*12;
+            Board(r,Color.Lerp(gold,cyan,progress));
+            Fill(new Rect(r.x+5,r.yMax-5,(r.width-10)*progress,3),Opacity(gold,.8f));
             Caption(new Rect(r.x+13,r.y+7,r.width-26,32),label,19,cyan);
             Caption(new Rect(r.x+13,r.y+40,r.width-26,42),value,23,cream);
         }

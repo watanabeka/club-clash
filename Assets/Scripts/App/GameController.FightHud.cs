@@ -140,13 +140,10 @@ namespace ClubClash
             Fill(guard,line);
             if (f.Stamina>0) Fill(HudBar(guard,Mathf.Clamp01(f.Stamina/f.MaxStamina),false),f.GuardBroken>0?orange:cream);
             if (f.IsPoisoned) Label(new Rect(right-105,panelRect.y+66,58,25),"毒 "+Mathf.CeilToInt(f.PoisonRemaining),hudSmall,new Color(.88f,.69f,1));
-            for(int i=0;i<2;i++)
+            for (int i = 0; i < 2; i++)
             {
-                Vector2 center = new Vector2(right-29+i*18,panelRect.y+79);
-                Matrix4x4 old = GUI.matrix;
-                GUIUtility.RotateAroundPivot(45,center);
-                Fill(new Rect(center.x-5,center.y-5,10,10),i<CurrentBattle.Wins[owner]?gold:line);
-                GUI.matrix = old;
+                Rect win = new Rect(right - 36 + 19*i, panelRect.y + 76, 15, 6);
+                Fill(win, i < CurrentBattle.Wins[owner] ? gold : line);
             }
         }
 

@@ -36,16 +36,43 @@ namespace ClubClash
             {'.',Rows("00000/00000/00000/00000/00000/00100/00100")},
             {' ',Rows("00000/00000/00000/00000/00000/00000/00000")}
         };
+        static Texture2D atlas;
+        const int GlyphStride = 6, AtlasWidth = ('Z' - ' ' + 1) * GlyphStride;
         static string[] Rows(string value){return value.Split('/');}
+        static void EnsureAtlas()
+        {
+            if (atlas != null) return;
+            atlas = new Texture2D(AtlasWidth, 7, TextureFormat.RGBA32, false) {
+                name = "Arcade 5x7", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            var pixels = new Color32[AtlasWidth * 7];
+            foreach (var glyph in glyphs)
+                for (int row = 0; row < 7; row++)
+                    for (int col = 0; col < 5; col++)
+                        if (glyph.Value[row][col] == '1')
+                            pixels[(6 - row) * AtlasWidth + (glyph.Key - ' ') * GlyphStride + col] = new Color32(255,255,255,255);
+            atlas.SetPixels32(pixels);
+            atlas.Apply(false, true);
+        }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetAtlas()
+        {
+            if (atlas != null) Object.Destroy(atlas);
+            atlas = null;
+        }
         public static void Draw(Rect box,string value,Color color,float pixelSize)
         {
-            if(string.IsNullOrEmpty(value))return;
-            float columns=value.Length*6-1,pixel=Mathf.Min(pixelSize,box.width/columns,box.height/7);
+            if(string.IsNullOrEmpty(value) || Event.current.type != EventType.Repaint)return;
+            EnsureAtlas();
+            float columns=value.Length*6-1,pixel=Mathf.Min(pixelSize,Mathf.Min(box.width/columns,box.height/7));
             float x=box.center.x-columns*pixel*.5f,y=box.center.y-7*pixel*.5f;Color previous=GUI.color;GUI.color=color;
             for(int i=0;i<value.Length;i++)
             {
-                string[] rows;if(!glyphs.TryGetValue(char.ToUpperInvariant(value[i]),out rows))continue;
-                for(int row=0;row<7;row++)for(int column=0;column<5;column++)if(rows[row][column]=='1')GUI.DrawTexture(new Rect(x+(i*6+column)*pixel,y+row*pixel,pixel,pixel),Texture2D.whiteTexture);
+                char glyph = char.ToUpperInvariant(value[i]);
+                if (glyph < ' ' || glyph > 'Z') continue;
+                Rect uv = new Rect((glyph - ' ') * GlyphStride / (float)AtlasWidth, 0, 5f/AtlasWidth, 1);
+                GUI.DrawTextureWithTexCoords(new Rect(x + i * GlyphStride * pixel, y, 5 * pixel, 7 * pixel), atlas, uv);
             }
             GUI.color=previous;
         }

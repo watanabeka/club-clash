@@ -139,7 +139,17 @@ namespace ClubClash
             var entries=new List<string>();
             var rects=new List<KeyValuePair<string,Rect>>();
             foreach(var field in typeof(GameController).GetFields(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static))
-                if(field.FieldType==typeof(Rect) && field.Name!="TitleLocalRect" && !field.Name.EndsWith("PanelRect"))rects.Add(new KeyValuePair<string,Rect>(field.Name,(Rect)field.GetValue(null)));
+                if(field.FieldType==typeof(Rect) && field.Name!="TitleLocalRect" && !field.Name.EndsWith("PanelRect"))
+                {
+                    Rect rect=(Rect)field.GetValue(null);
+                    if(field.Name.StartsWith("Title",StringComparison.Ordinal))rect=GameController.TitleButtonTouchRect(rect);
+                    rects.Add(new KeyValuePair<string,Rect>(field.Name,rect));
+                }
+            foreach(string fieldName in new[]{"StoryTitleRect","TrainingTitleRect","ShopTitleRect"})
+            {
+                var field=typeof(GameController).GetField(fieldName,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+                rects.Add(new KeyValuePair<string,Rect>(fieldName,GameController.TitleButtonTouchRect((Rect)field.GetValue(null))));
+            }
             foreach(string fieldName in new[]{"jumpRect","guardRect","lightRect","strongRect"})
             {
                 var field=typeof(GameController).GetField(fieldName,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
@@ -177,7 +187,12 @@ namespace ClubClash
             if(LaunchArguments.Has("-club-clash-phone-proof"))
             {
                 Check("phone-viewport",Screen.width>=640 && Screen.height>=350 && Screen.height<=2200);
-                yield return Photo("phone-title");yield return Tap(GameController.TitleSettingsRect.center);yield return Photo("phone-settings");yield return Tap(GameController.SettingsCloseRect.center);yield return Tap(GameController.TitleHelpRect.center);yield return Photo("phone-help");yield return Tap(GameController.HelpCloseRect.center);
+                yield return Photo("phone-title");
+                var settings=GameController.TitleSettingsRect;
+                yield return Tap(new Vector2(settings.center.x,settings.y-2));
+                Check("title-settings-tap-outside-drawing",game.TitleSettingsOpen);
+                yield return Photo("phone-settings");yield return Tap(GameController.SettingsCloseRect.center);
+                yield return Tap(GameController.TitleHelpRect.center);yield return Photo("phone-help");yield return Tap(GameController.HelpCloseRect.center);
                 game.BeginBattleSelection();game.PlayerOne="baseball";game.PlayerTwo="soccer";game.SetStage(StageId.Ground);game.SelectSide(0);
                 yield return Photo("phone-select-player");game.SelectSide(1);yield return Photo("phone-select-opponent");
                 game.PlayerOne="boxing";game.PlayerTwo="kendo";game.SetStage(StageId.Gym);yield return Photo("phone-select-gym");
@@ -250,7 +265,9 @@ namespace ClubClash
             Check("twenty-slots-two-rows-ten-columns",GameController.ClubSlotRect(9).y==GameController.ClubSlotRect(0).y && GameController.ClubSlotRect(10).x==GameController.ClubSlotRect(0).x && GameController.ClubSlotRect(19).y>GameController.ClubSlotRect(9).y);
             string before=game.PlayerOne,opponent=game.PlayerTwo;
             yield return Tap(GameController.ClubSlotRect(19).center);
-            Check("black-reserved-slots-disabled",game.PlayerOne==before && game.PlayerTwo==opponent && game.SelectingSide==0);
+            Check("captain-slot-opens-team",game.ScreenState==GameScreen.Team && game.PlayerOne==before && game.PlayerTwo==opponent);
+            yield return Tap(new Vector2(82,52));
+            game.AllowSmokeRoster();
             yield return Tap(GameController.ClubSlotRect(ClubIndex("tennis")).center);
             Check("own-choice-advances-to-cpu",game.PlayerOne=="tennis" && game.SelectingSide==1);
             yield return Tap(GameController.ClubSlotRect(ClubIndex("swimming")).center);

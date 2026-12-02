@@ -7,11 +7,16 @@ namespace ClubClash
     public sealed class MatchResultTransition : IDisposable
     {
         readonly IInterstitialAds ads;
+        readonly Func<bool> shouldShow;
         int generation;
         bool disposed;
         public bool IsPending { get; private set; }
 
-        public MatchResultTransition(IInterstitialAds ads) { this.ads = ads; }
+        public MatchResultTransition(IInterstitialAds ads, Func<bool> shouldShow = null)
+        {
+            this.ads = ads;
+            this.shouldShow = shouldShow;
+        }
 
         public bool Request(bool resultVisible, Action navigate)
         {
@@ -25,7 +30,7 @@ namespace ClubClash
                 generation++;
                 navigate();
             };
-            if (ads == null) finish();
+            if (ads == null || shouldShow?.Invoke() == false) finish();
             else
             {
                 try { ads.Show(finish); }

@@ -104,6 +104,13 @@ public static class AdTransitionChecks
         Assert(settings.Enabled && !settings.UseTestAds && settings.Valid(true), "Production iOS settings missing");
         Assert(settings.ApplicationId(true) == "ca-app-pub-4304526617205005~2604950711", "Wrong iOS app ID");
         Assert(settings.InterstitialId(true) == "ca-app-pub-4304526617205005/6424951235", "Wrong production interstitial");
+        var rewarded = new ClubAdSettings { UseTestAds = false };
+        Assert(rewarded.RewardedContinueId() == "" &&
+            rewarded.RewardedContinueId(true) == ClubAdSettings.TestIosRewardedContinueId,
+            "Rewarded staging uses Google's test ID while an unconfigured production slot remains unavailable");
+        rewarded.IosRewardedContinueId = "ca-app-pub-0000000000000000/0000000001";
+        Assert(rewarded.RewardedContinueId() == rewarded.IosRewardedContinueId,
+            "Configured production rewarded ID is used");
         Assert(settings.InterstitialId(true, true) == ClubAdSettings.TestIosInterstitialId, "Development build requests live ads");
         settings.IosInterstitialId = "";
         Assert(!settings.Valid(true), "Empty production ID accepted");
@@ -190,6 +197,122 @@ public static class AdTransitionChecks
             Assert(game.ScreenState == GameScreen.Title && ads.Shows == 1, "Unavailable ad did not permit title route");
         });
     }
+    public static void AdRemovalBypassesResultAds()
+    {
+        const string key="ccu.store.removeAds";
+        bool existed=PlayerPrefs.HasKey(key);
+        int previous=PlayerPrefs.GetInt(key);
+        try
+        {
+            PlayerPrefs.SetInt(key,1);
+            WithGame(game =>
+            {
+                Assert(game.InterstitialsRemoved,"Load the saved StoreKit entitlement");
+                var ads=new FakeAds();
+                game.SetResultAdService(ads);
+                game.StartBattle();
+                CompleteMatch(game);
+                Assert(game.ExitMatchResult(false) && game.ScreenState==GameScreen.Title && ads.Shows==0,
+                    "An owner must leave the CPU result without showing ads");
+                typeof(GameController).GetMethod("ApplyAdRemoval",Private).Invoke(game,new object[]{false});
+                game.StartBattle();
+                CompleteMatch(game);
+                Assert(game.ExitMatchResult(false) && game.ResultTransitionPending && ads.Shows==1,
+                    "A revoked entitlement must restore normal result ads");
+                ads.Closed();
+            });
+        }
+        finally
+        {
+            if (existed) PlayerPrefs.SetInt(key,previous);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static void StoryResultWaitsForAdAfterSaving()
+    {
+        WithStoryGame((game, save, ads) =>
+        {
+            var battle = game.CurrentBattle;
+            for (int i=0; i<400 && battle.Phase==BattlePhase.Countdown;i++) battle.Update(.01f,InputFrame.Empty);
+            battle.Fighters[1].Hp=0;
+            battle.Update(.01f,InputFrame.Empty);
+            Assert(battle.Phase==BattlePhase.MatchOver,"Story match did not finish");
+            var age=typeof(GameController).GetField("roundAge",Private);
+            age.SetValue(game,.2f);
+            Assert(!game.ExitMatchResult(true) && ads.Shows==0,"Ad must not interrupt the KO");
+            age.SetValue(game,3f);
+            Assert(game.ExitMatchResult(true) && game.ResultTransitionPending && ads.Shows==1,"Request a story ad once");
+            var persisted=JsonUtility.FromJson<LeagueSave>(PlayerPrefs.GetString("ccu.nation.v5"));
+            Assert(persisted.chapterNext==1 && persisted.tickets>0,"Persist progress and reward before displaying the ad");
+            Assert(!game.ExitMatchResult(false) && game.CurrentBattle==battle && ads.Shows==1,"Wait while the ad is open");
+            ads.Closed();
+            ads.Closed();
+            Assert(!game.ResultTransitionPending && game.CurrentBattle!=battle && save.chapterNext==1,
+                "A duplicate close must not advance the chapter twice");
+        });
+    }
+
+    public static void StoryLossProceedsIfAdUnavailable()
+    {
+        WithStoryGame((game, save, ads) =>
+        {
+            ads.Immediate=true;
+            var battle=game.CurrentBattle;
+            for (int i=0; i<400 && battle.Phase==BattlePhase.Countdown;i++) battle.Update(.01f,InputFrame.Empty);
+            battle.Fighters[0].Hp=0;
+            battle.Update(.01f,InputFrame.Empty);
+            Assert(battle.Phase==BattlePhase.MatchOver,"Story loss did not finish");
+            typeof(GameController).GetField("roundAge",Private).SetValue(game,3f);
+            Assert(game.ExitMatchResult(false) && ads.Shows==1 && !game.ResultTransitionPending &&
+                game.ScreenState==GameScreen.Training && save.chapterSchool==-1,
+                "No-fill must let the player leave the loss screen and train");
+        });
+    }
+
+    public static void StoryTutorialBypassesAd()
+    {
+        WithStoryGame((game, save, ads) =>
+        {
+            save.lesson=4;
+            typeof(GameController).GetMethod("StartLeagueMatch",Private).Invoke(game,null);
+            var battle=game.CurrentBattle;
+            for (int i=0; i<400 && battle.Phase==BattlePhase.Countdown;i++) battle.Update(.01f,InputFrame.Empty);
+            battle.Fighters[1].Hp=0;
+            battle.Update(.01f,InputFrame.Empty);
+            typeof(GameController).GetField("roundAge",Private).SetValue(game,3f);
+            Assert(game.ExitMatchResult(false) && ads.Shows==0 && save.lesson==5,"Tutorial completion must advance without an ad");
+        });
+    }
+
+    static void WithStoryGame(Action<GameController,LeagueSave,FakeAds> check)
+    {
+        const string key="ccu.nation.v5";
+        bool existed=PlayerPrefs.HasKey(key);
+        string previous=PlayerPrefs.GetString(key);
+        try
+        {
+            WithGame(game =>
+            {
+                var save=new LeagueSave {lesson=5};
+                save.Normalize();
+                Assert(save.BeginChapter(0,"home"),"Start test chapter");
+                typeof(GameController).GetField("league",Private).SetValue(game,save);
+                var ads=new FakeAds();
+                game.SetResultAdService(ads);
+                typeof(GameController).GetMethod("StartLeagueMatch",Private).Invoke(game,null);
+                check(game,save,ads);
+            });
+        }
+        finally
+        {
+            if (existed) PlayerPrefs.SetString(key,previous);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
+        }
+    }
+
     public static void AttExistingDecisionDoesNotPrompt()
     {
         foreach(var status in new[]{TrackingAuthorizationStatus.Authorized,TrackingAuthorizationStatus.Denied,TrackingAuthorizationStatus.Restricted})

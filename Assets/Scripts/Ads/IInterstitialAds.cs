@@ -8,4 +8,9 @@ namespace ClubClash
         void Show(Action closed);
         void ShowPrivacyOptions(Action closed);
     }
+    public interface IRewardedContinueAds
+    {
+        bool ContinueReady { get; }
+        void ShowContinue(Action<bool> completed);
+    }
 }

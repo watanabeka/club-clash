@@ -9,9 +9,19 @@ using UnityEditor.iOS.Xcode;
 
 public sealed class ReleaseBuildValidator : IPreprocessBuildWithReport
 {
-    public int callbackOrder => 0;
+    [InitializeOnLoadMethod]
+    static void SelectIosOnOpen()
+    {
+        if(!UnityEngine.Application.isBatchMode)EditorApplication.delayCall+=()=>
+        {
+            if(EditorUserBuildSettings.activeBuildTarget!=BuildTarget.iOS)
+                EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildTargetGroup.iOS,BuildTarget.iOS);
+        };
+    }
+    public int callbackOrder => -1000;
     public void OnPreprocessBuild(BuildReport report)
     {
+        if(report.summary.platform!=BuildTarget.iOS)throw new BuildFailedException("部活対抗ファイトの対応プラットフォームは iOS のみです。");
         if (PlayerSettings.productName != AppReleaseConfig.HomeScreenName
             || PlayerSettings.bundleVersion != AppReleaseConfig.MarketingVersion
             || PlayerSettings.iOS.buildNumber != AppReleaseConfig.BuildNumber.ToString())

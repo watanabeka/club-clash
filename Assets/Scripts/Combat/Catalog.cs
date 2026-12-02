@@ -31,6 +31,7 @@ namespace ClubClash
     public sealed class MoveDefinition
     {
         public string Id, Button, Kind, Name, Color;
+        public LightPath Path;
         public float Damage, Reach, Startup, Active, Total, Cooldown;
         public float Low = 35, High = 150, Knockback = 110, Stun = .16f, GuardDamage;
         public float Lunge;
@@ -134,13 +135,9 @@ namespace ClubClash
             science.Damage = 8; science.GuardDamage = 0; science.PoisonTicks = 7; science.PoisonTickDamage = 2;
             Get("volleyball").StrongMove.Damage = 25;
             Get("tennis").StrongMove.Damage = 24;
-            foreach (var move in Get("volleyball").LightMoves) { move.Kind = "ball"; move.Name = "ボール振り"; }
-            Get("swimming").LightMoves[0].Name = "クロール";
-            Get("swimming").LightMoves[1].Name = "バタフライ";
-            Get("swimming").LightMoves[2].Name = "クロール";
-            Get("home").LightMoves[0].Name = "パンチ";
-            Get("home").LightMoves[1].Kind = "kick"; Get("home").LightMoves[1].Name = "キック";
-            Get("home").LightMoves[2].Name = "パンチ";
+            foreach (var move in Get("volleyball").LightMoves) move.Kind = "ball";
+            Get("home").LightMoves[1].Kind = "kick";
+            foreach (var club in all) ClubMotion.For(club.Id).ApplyGroundMoves(club);
         }
 
         public static ClubDefinition Get(string id)

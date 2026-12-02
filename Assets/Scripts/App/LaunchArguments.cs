@@ -10,6 +10,11 @@ namespace ClubClash
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")]
         static extern int ClubClashHasLaunchArgument(string argument);
+        [DllImport("__Internal")]
+        static extern int ClubClashIsSimulator();
+        public static bool IsIosSimulator => ClubClashIsSimulator()!=0;
+#else
+        public static bool IsIosSimulator => false;
 #endif
         public static bool Has(string argument)
         {

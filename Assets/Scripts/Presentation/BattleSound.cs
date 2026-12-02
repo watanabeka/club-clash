@@ -9,6 +9,9 @@ namespace ClubClash
     {
         const int Rate = 22050;
         static readonly float[] WinNotes = { 261.63f, 329.63f, 392f, 523.25f };
+        static readonly float[] LinkNotes = { 392f, 523.25f, 659.26f };
+        static readonly float[] FinishNotes = { 523.25f, 659.26f, 783.99f };
+        static readonly float[] RushNotes = { 659.26f, 783.99f, 1046.50f };
         readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
         AudioSource source, musicSource;
         AudioClip musicClip;
@@ -18,6 +21,7 @@ namespace ClubClash
         double musicClock, lastDspTime;
         long musicLoops;
         int previousMusicSamples;
+        double accentUntil;
 
         public bool MusicEnabled { get { return musicEnabled; } }
         public bool EffectsEnabled { get { return effectsEnabled; } }
@@ -75,6 +79,8 @@ namespace ClubClash
         public void Bind(Battle value)
         {
             StopMusic(); musicBattle = value; musicRound = value == null ? -1 : value.Round;
+            accentUntil = 0;
+            if (musicSource != null) musicSource.volume = .23f;
         }
 
         public void UpdateMusicState(Battle value, bool visible)
@@ -82,6 +88,8 @@ namespace ClubClash
             if (value != musicBattle || (value != null && value.Round != musicRound)) Bind(value);
             fightActive = visible && value != null && value.Mode != BattleMode.Practice && value.Phase == BattlePhase.Fight;
             double dsp = AudioSettings.dspTime;
+            if (musicSource != null)
+                musicSource.volume = .23f * (1f - .36f * Mathf.Clamp01((float)(accentUntil - dsp) / .26f));
             if (!fightActive || !musicEnabled || musicClip == null) { StopMusic(); lastDspTime = dsp; return; }
             if (value.Paused)
             {
@@ -115,10 +123,27 @@ namespace ClubClash
             source.PlayOneShot(clip, final ? .65f : .4f);
         }
 
+        public void PlayReward(int stars,bool forge)
+        {
+            if(effectsEnabled && source!=null)PlayClip(forge?"forge":stars==5?"legend":"reward",.9f);
+        }
+
         public void Play(BattleEvent e)
         {
             if (e == null || !effectsEnabled || source == null) return;
             string key = e.Type;
+            if (musicBattle!=null && musicBattle.SignatureKO && (key=="roundend" || key=="matchend"))
+            {
+                if(key=="matchend")return;
+                key="finale";accentUntil=AudioSettings.dspTime+1.15;
+            }
+            if (key == "signature")
+            {
+                var stroke = ClubSignature.For(musicBattle.Fighters[e.Owner].ClubId).Stroke;
+                key = stroke == LightPath.Sweep ? "signatureSweep" : stroke == LightPath.Rise ? "signatureRise" :
+                    stroke == LightPath.Drop ? "signatureDrop" : "signatureDrive";
+                accentUntil = AudioSettings.dspTime + .40;
+            }
             if (key == "hit")
             {
                 if (e.Kind == "water" || e.Kind == "swim") key = "waterHit";
@@ -129,12 +154,24 @@ namespace ClubClash
             }
             if (key == "projectile" && e.Kind == "note") key = "note";
             if (key == "projectile" && e.Kind == "water") key = "splash";
+            PlayClip(key, 1f);
+            if (e.Type == "hit")
+            {
+                if (e.Signature) PlayClip("signatureImpact",.94f);
+                else if (e.HitCount == 2) PlayClip("link", .73f);
+                else if (e.HitCount == 3) PlayClip("finish", .84f);
+                else if (e.HitCount >= 6 && e.HitCount % 3 == 0) PlayClip("rush", .88f);
+            }
+        }
+
+        void PlayClip(string key, float gain)
+        {
             if (!clips.TryGetValue(key, out AudioClip clip))
             {
                 clip = MakeClip(key);
                 clips[key] = clip;
             }
-            if (clip != null) source.PlayOneShot(clip);
+            if (clip != null) source.PlayOneShot(clip, gain);
         }
 
         AudioClip MakeClip(string key)
@@ -142,6 +179,7 @@ namespace ClubClash
             float duration;
             switch (key)
             {
+                case "forge": case "legend": case "reward": duration=1.05f; break;
                 case "attack": duration = .095f; break;
                 case "jump": duration = .065f; break;
                 case "hit": duration = .16f; break;
@@ -160,6 +198,14 @@ namespace ClubClash
                 case "roundend": case "matchend": duration = .68f; break;
                 case "selectionTick": duration = .035f; break;
                 case "selectionFinal": duration = .10f; break;
+                case "link": duration = .11f; break;
+                case "finish": duration = .21f; break;
+                case "rush": duration = .26f; break;
+                case "signatureSweep": case "signatureRise":
+                case "signatureDrop": case "signatureDrive": duration = .39f; break;
+                case "finale": duration = 1.28f; break;
+                case "signatureImpact": duration = .36f; break;
+                case "justguard": duration = .28f; break;
                 default: return null;
             }
             int count = Mathf.CeilToInt(duration * Rate);
@@ -176,6 +222,32 @@ namespace ClubClash
                 float signal = 0, freq = 100;
                 switch (key)
                 {
+                    case "signatureDrive": case "signatureSweep": case "signatureRise": case "signatureDrop":
+                        float root = key == "signatureSweep" ? 329.63f : key == "signatureRise" ? 392f :
+                            key == "signatureDrop" ? 293.66f : 261.63f;
+                        float pitch = q < .23f ? 1 : q < .49f ? 1.5f : 2;
+                        phase += root * pitch / Rate;
+                        float pluck = q < .23f ? 1-q/.23f : q < .49f ? 1-(q-.23f)/.26f : 1-(q-.49f)/.51f;
+                        float harmonic = key == "signatureSweep" ? Mathf.Sin(phase*4*Mathf.PI) :
+                            key == "signatureRise" ? Triangle(phase*1.5f) : Triangle(phase*.5f);
+                        signal = (.31f*Triangle(phase)+.18f*harmonic)*(.45f+.55f*pluck)*Mathf.Min(1,t/.007f)*(1-q);
+                        break;
+                    case "finale":
+                        int beat=Mathf.Min(4,(int)(t/.112f));
+                        float hz=beat==0?261.63f:beat==1?329.63f:beat==2?392:beat==3?523.25f:659.25f;
+                        phase+=hz/Rate;
+                        float ring=Mathf.Exp(-Mathf.Max(0,t-beat*.112f)*3.9f);
+                        signal=(Triangle(phase)*.42f+Mathf.Sin(phase*4*Mathf.PI)*.19f)*ring+
+                            Mathf.Sin(t*(87-28*q)*2*Mathf.PI)*Mathf.Exp(-t*8)*.48f+hiss*Mathf.Exp(-t*19)*.11f;
+                        break;
+                    case "signatureImpact":
+                        phase += Mathf.Lerp(125,42,Mathf.Sqrt(q))/Rate;
+                        signal = (.50f*Mathf.Sin(phase*2*Mathf.PI)+.16f*Triangle(phase*2)+hiss*.18f)*envelope;
+                        break;
+                    case "justguard":
+                        phase += (q<.27f?987.77f:1318.51f)/Rate;
+                        signal = (.40f*Mathf.Sin(phase*2*Mathf.PI)+.15f*Mathf.Sin(phase*4.05f*Mathf.PI)+.12f*hiss*(1-q))*envelope;
+                        break;
                     case "attack": signal = hiss * .34f * envelope; break;
                     case "jump": signal = hiss * .18f * envelope; break;
                     case "hit":
@@ -239,6 +311,26 @@ namespace ClubClash
                         int note = Mathf.Min(3, (int)(t / .13f));
                         phase += WinNotes[note] / Rate;
                         signal = Triangle(phase) * envelope * .34f;
+                        break;
+                    case "link": case "finish": case "rush":
+                        float[] notes = key == "link" ? LinkNotes : key == "finish" ? FinishNotes : RushNotes;
+                        int step = Mathf.Min(2, (int)(q * 3.6f));
+                        phase += notes[step] / Rate;
+                        float bell = Mathf.Sin(phase * 2 * Mathf.PI) + .23f * Mathf.Sin(phase * 4 * Mathf.PI);
+                        float decay = Mathf.Min(1, t / .006f) * Mathf.Pow(1-q, 1.2f);
+                        signal = (.24f * bell + .12f * Triangle(phase * .5f)) * decay;
+                        break;
+                    case "forge": case "legend": case "reward":
+                        int noteCount=key=="legend"?5:key=="forge"?4:3;
+                        for(int k=0;k<noteCount;k++)
+                        {
+                            float local=t-k*.092f;
+                            if(local<=0)continue;
+                            float tone=(key=="forge"?293.66f:392f)*Mathf.Pow(2,(k==0?0:k==1?4:k==2?7:k==3?12:16)/12f);
+                            float angle=local*tone*2*Mathf.PI;
+                            signal+=(Mathf.Sin(angle)+.3f*Mathf.Sin(2.01f*angle))*.18f*Mathf.Exp(-local*6)*Mathf.Min(1,local/.008f);
+                        }
+                        signal*=Mathf.Min(1,(duration-t)/.1f);
                         break;
                     case "selectionTick": case "selectionFinal":
                         phase += (key == "selectionFinal" ? 880 : 660) / (float)Rate;

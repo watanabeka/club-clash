@@ -5,7 +5,7 @@ namespace ClubClash
     // Code-native UI art: antialiased bevels, illuminated rims, and soft shadows.
     internal sealed class ArcadeSkin
     {
-        public readonly Texture2D Disc, PressedDisc, StickBase, StickKnob, Gauge;
+        public readonly Texture2D Disc, PressedDisc, StickBase, StickKnob, Gauge, ComboPlate, ControlRim;
 
         public ArcadeSkin()
         {
@@ -20,6 +20,50 @@ namespace ClubClash
                 Gauge.SetPixel(0,y,new Color(light,light,light,1));
             }
             Gauge.Apply(false,true);
+            ComboPlate = CreateComboPlate();
+            ControlRim = CreateControlRim();
+        }
+
+        static Texture2D CreateControlRim()
+        {
+            const int n = 128;
+            var rim = new Texture2D(n,n,TextureFormat.RGBA32,false) { wrapMode=TextureWrapMode.Clamp };
+            var pixels = new Color32[n*n];
+            for (int y=0;y<n;y++) for (int x=0;x<n;x++)
+            {
+                float dx=x+.5f-n*.5f, dy=y+.5f-n*.5f;
+                float radius=Mathf.Sqrt(dx*dx+dy*dy);
+                float edge=Mathf.Clamp01(1.65f-Mathf.Abs(radius-60));
+                float segment=Mathf.Repeat(Mathf.Atan2(dy,dx)*2f/Mathf.PI+.04f,1);
+                if (segment>.08f) pixels[y*n+x]=new Color32(255,255,255,(byte)(255*edge));
+            }
+            rim.SetPixels32(pixels); rim.Apply(false,true);
+            return rim;
+        }
+
+        static Texture2D CreateComboPlate()
+        {
+            // Stepped ends and halftone are baked once at half the design resolution.
+            const int width = 134, height = 48;
+            var plate = new Texture2D(width, height, TextureFormat.RGBA32, false) {
+                filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color32[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                int offset = (height - y) / 4;
+                for (int x = 0; x < width; x++)
+                {
+                    int col = x - offset;
+                    if (col < 0 || col > 120) continue;
+                    bool seam = col < 2 || y < 2;
+                    bool textureDot = col > 70 && (col + y) % 5 == 0 && y % 3 == 0;
+                    pixels[y * width + x] = seam ? new Color32(76,90,112,255) :
+                        textureDot ? new Color32(58,64,84,250) : new Color32(15,21,38,241);
+                }
+            }
+            plate.SetPixels32(pixels); plate.Apply(false,true);
+            return plate;
         }
 
         static Texture2D CreateDisc(bool pressed,bool stick)
@@ -89,7 +133,7 @@ namespace ClubClash
         public void Dispose()
         {
             Object.Destroy(Disc);Object.Destroy(PressedDisc);Object.Destroy(StickBase);
-            Object.Destroy(StickKnob);Object.Destroy(Gauge);
+            Object.Destroy(StickKnob);Object.Destroy(Gauge);Object.Destroy(ComboPlate);Object.Destroy(ControlRim);
         }
     }
 }

@@ -44,7 +44,6 @@ public static class AppBranding
             PlayerSettings.SetPlatformIcons(NamedBuildTarget.iOS,kind,slots);
         }
         PlayerSettings.SplashScreen.show=false;PlayerSettings.SplashScreen.showUnityLogo=false;
-        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,AppReleaseConfig.BundleIdentifier);
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS,AppReleaseConfig.BundleIdentifier);
         PlayerSettings.bundleVersion=AppReleaseConfig.MarketingVersion;
         AssetDatabase.SaveAssets();
@@ -53,18 +52,5 @@ public static class AppBranding
         Debug.Log("APP_BRANDING_APPLIED iOS icon slots="+count);
     }
 
-    [MenuItem("Club Clash/Build store screenshot player")]
-    public static void BuildCapturePlayer()
-    {
-        Apply();
-        if(!CombatTests.RunAll())throw new InvalidOperationException("Combat verification failed.");
-        File.WriteAllText("Verification/store-assets/editor-checks.json",CombatTests.LastReport);
-        string target=Path.GetFullPath("Builds/StoreCapture/部活ファイト.app");
-        Directory.CreateDirectory(Path.GetDirectoryName(target));
-        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/Scenes/Playground.unity"},locationPathName=target,target=BuildTarget.StandaloneOSX,options=BuildOptions.None});
-        File.WriteAllText("Verification/store-assets/build.json","{\"result\":\""+report.summary.result+"\",\"errors\":"+report.summary.totalErrors+",\"warnings\":"+report.summary.totalWarnings+"}");
-        if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException("Capture player build failed.");
-        Debug.Log("STORE_CAPTURE_PLAYER_BUILT "+target);
-    }
 }
 #endif

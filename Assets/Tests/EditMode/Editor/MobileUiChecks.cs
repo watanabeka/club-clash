@@ -17,7 +17,9 @@ public static class MobileUiChecks
         Assert(GameController.RandomOpponentRect.yMax+24<=GameController.OpponentSideRect.y,"Random button must be above CPU with a gap");
         Assert(GameController.StageRect(0).yMax+40<=GameController.DifficultyRect(0).y,"Stage and level rows need separation");
         Assert(GameController.DifficultyRect(0).yMax+24<=GameController.SelectionStartRect.y,"Level and battle rows need separation");
-        Assert(GameController.TitleBattleRect.yMax+32<=GameController.TitlePracticeRect.y && GameController.TitlePracticeRect.yMax+32<=GameController.TitleLocalRect.y,"Main button gaps");
+        Assert(GameController.TitleBattleRect.y==GameController.TitlePracticeRect.y &&
+            GameController.TitleBattleRect.xMax+20<=GameController.TitlePracticeRect.x &&
+            GameController.TitlePracticeRect.yMax+30<=GameController.TitleLocalRect.y,"Title menu grid and separation");
         Vector2[] controls={GameController.JumpControlPoint,GameController.GuardControlPoint,GameController.LightControlPoint,GameController.StrongControlPoint};
         for(int i=0;i<controls.Length;i++)for(int j=i+1;j<controls.Length;j++)
             Assert(Vector2.Distance(controls[i],controls[j])>=118,"Face buttons overlap or lack spacing");

@@ -9,6 +9,8 @@ namespace ClubClash
     {
         public bool Enabled = true, UseTestAds = true, UnderAgeOfConsent;
         public string IosApplicationId = "", IosInterstitialId = "";
+        public string IosRewardedContinueId = "";
+        public const string TestIosRewardedContinueId = "ca-app-pub-3940256099942544/1712485313";
         public string AndroidApplicationId = "", AndroidInterstitialId = "";
         public const string TestIosApplicationId = "ca-app-pub-3940256099942544~1458002511";
         public const string TestAndroidApplicationId = "ca-app-pub-3940256099942544~3347511713";
@@ -21,6 +23,12 @@ namespace ClubClash
         public string InterstitialId(bool ios, bool development = false) => UseTestAds || development
             ? (ios ? TestIosInterstitialId : TestAndroidInterstitialId)
             : (ios ? IosInterstitialId : AndroidInterstitialId);
+
+        public string RewardedContinueId(bool development = false)
+        {
+            if (UseTestAds || development) return TestIosRewardedContinueId;
+            return ValidId(IosRewardedContinueId, '/') ? IosRewardedContinueId : "";
+        }
 
         public bool Valid(bool ios) => ValidId(ApplicationId(ios), '~') && ValidId(InterstitialId(ios), '/');
         static bool ValidId(string id, char separator) => Regex.IsMatch(id ?? "", @"\Aca-app-pub-[0-9]{16}" + separator + @"[0-9]{10}\z");

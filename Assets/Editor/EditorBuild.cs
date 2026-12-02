@@ -24,13 +24,7 @@ public static class EditorBuild
         PlayerSettings.SplashScreen.show=false;
         PlayerSettings.SplashScreen.showUnityLogo=false;
         AppBranding.Apply();
-        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone,AppReleaseConfig.BundleIdentifier);
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS,AppReleaseConfig.BundleIdentifier);
-        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone,ScriptingImplementation.Mono2x);
-        PlayerSettings.defaultScreenWidth=1280;PlayerSettings.defaultScreenHeight=720;
-        PlayerSettings.defaultIsNativeResolution=false;
-        PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
-        PlayerSettings.resizableWindow=true;
         PlayerSettings.defaultInterfaceOrientation=UIOrientation.LandscapeLeft;
         PlayerSettings.allowedAutorotateToPortrait=false;PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;
         PlayerSettings.allowedAutorotateToLandscapeLeft=true;PlayerSettings.allowedAutorotateToLandscapeRight=true;
@@ -81,22 +75,6 @@ public static class EditorBuild
         File.WriteAllText(Path.Combine(Work,"unity-tests.json"),CombatTests.LastReport);
         if(!ok)throw new InvalidOperationException("Combat checks failed. See work/unity-tests.json.");
         Debug.Log("CLUB_CLASH_UNITY_VERIFIED");
-    }
-
-    [MenuItem("Club Clash/Build Mac")]
-    public static void BuildMac()
-    {
-        Verify();
-        string target=Environment.GetEnvironmentVariable("CLASH_BUILD_PATH");
-        if(string.IsNullOrEmpty(target))target=Path.GetFullPath(Path.Combine(Application.dataPath,"../../ClubClashMac/Club Clash.app"));
-        Directory.CreateDirectory(Path.GetDirectoryName(target));
-        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-            scenes=new[]{"Assets/Scenes/Playground.unity"},locationPathName=target,
-            target=BuildTarget.StandaloneOSX, options=BuildOptions.None
-        });
-        File.WriteAllText(Path.Combine(Work,"unity-build.json"),"{\"result\":\""+report.summary.result+"\",\"bytes\":"+report.summary.totalSize+",\"errors\":"+report.summary.totalErrors+",\"warnings\":"+report.summary.totalWarnings+",\"seconds\":"+report.summary.totalTime.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)+"}");
-        if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException("Unity Mac build failed.");
-        Debug.Log("CLUB_CLASH_MAC_BUILT "+target);
     }
 
     // Unsigned local simulator build for UI checks; does not increment versions.

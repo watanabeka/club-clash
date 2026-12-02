@@ -8,7 +8,7 @@ namespace ClubClash
     /// Native 2D presentation. The simulation stores Y as height above the floor;
     /// Unity sprites are feet anchored at (X, 150 + Y). The UI can use 1280 x 720.
     /// </summary>
-    public sealed class BattleRenderer : MonoBehaviour
+    public sealed partial class BattleRenderer : MonoBehaviour
     {
         const float Floor = 150;
         const int FrameCount = 24;
@@ -34,7 +34,7 @@ namespace ClubClash
         GameObject worldRoot;
         Transform fxRoot;
         SpriteRenderer stage;
-        SpriteRenderer flashOverlay;
+        SpriteRenderer stageShade;
         StageId renderedStage = StageId.Ground;
         Camera sceneCamera;
         Battle battle;
@@ -42,9 +42,9 @@ namespace ClubClash
         Material lineMaterial;
         bool ownsMaterial;
         Sprite shadowSprite, ringSprite, slashSprite, whitePixel, sparkSprite, starSprite;
-        Sprite impactSprite, smallRingSprite, dustSprite, dropletSprite, bubbleSprite, shardSprite, streakSprite;
+        Sprite smallRingSprite, dustSprite, dropletSprite, bubbleSprite, shardSprite, streakSprite;
         bool initialized, debug, visible = true;
-        float clock, shake, cameraX = 640, zoom = 1, flash;
+        float clock, shake, cameraX = 640, zoom = 1, shade, impactZoom;
         long lastEventId;
 
         public Camera SceneCamera { get { Ensure(); return sceneCamera; } }
@@ -57,6 +57,8 @@ namespace ClubClash
             public string State;
             public float StateAge, TrailClock, DustClock, PoisonClock;
             public bool WasGrounded;
+            public SpriteRenderer CaptainCrest;
+            public int FinaleStep;
         }
 
         sealed class ProjectileVisual
@@ -94,14 +96,16 @@ namespace ClubClash
             sound.Bind(value);
             lastEventId = 0;
             shake = 0;
-            flash = 0;
+            shade = impactZoom = 0;
             zoom = 1;
             cameraX = 640;
+            arenaTime = arenaEnergy = 0;
             foreach (Spark spark in sparks) { spark.Active = false; spark.Renderer.enabled = false; }
             foreach (Ghost ghost in ghosts) { ghost.Active = false; ghost.Renderer.enabled = false; }
             foreach (ProjectileVisual p in projectiles) p.Root.gameObject.SetActive(false);
             for (int i = 0; i < fighters.Length; i++)
             {
+                if(value!=null)SetupCaptain(value.Fighters[i],fighters[i]);
                 fighters[i].State = null;
                 fighters[i].StateAge = 0;
                 fighters[i].TrailClock = fighters[i].DustClock = fighters[i].PoisonClock = 0;
@@ -144,7 +148,7 @@ namespace ClubClash
             Sprite[] frames = Atlas(id);
             if (frames == null || frames.Length == 0) return null;
             if (id == "teacher" || frames.Length == 1) return frames[0];
-            int frame = Mathf.FloorToInt(Mathf.Max(0, elapsed) / .55f) % 2;
+            int frame = IdleFrame(elapsed, ClubMotion.For(id));
             return frames[frame];
         }
 
@@ -219,14 +223,18 @@ namespace ClubClash
             if (FindAnyObjectByType<AudioListener>() == null) sceneCamera.gameObject.AddComponent<AudioListener>();
             sound = gameObject.AddComponent<BattleSound>();
             CreateUtilitySprites();
+            CreateLightTrails();
+            CreateImpactSprites();
+            LoadSignatureArt();
             for (int damage = 1; damage <= 60; damage++) NumberSprite(damage);
             CreateStage();
+            CreateArenaAtmosphere();
             for (int i = 0; i < fighters.Length; i++) fighters[i] = CreateFighter(i);
             foreach (string id in ClubIds) Atlas(id);
             Atlas("teacher");
             // The pool is fixed after warmup; ordinary battles do not allocate FX.
-            flashOverlay = CreateSprite("Brief Impact Flash", fxRoot, whitePixel, 35);
-            flashOverlay.enabled = false;
+            stageShade = CreateSprite("Impact Stage Shadow", fxRoot, whitePixel, -50);
+            stageShade.enabled = false;
             for (int i = 0; i < 180; i++)
             {
                 SpriteRenderer r = CreateSprite("Spark " + i, fxRoot, sparkSprite, 25);
@@ -417,37 +425,63 @@ namespace ClubClash
             clock += dt;
             if (battle.Stage != renderedStage) SetStage(battle.Stage);
             ReceiveEvents();
-            RenderCamera(dt);
             for (int i = 0; i < fighters.Length; i++) RenderFighter(battle.Fighters[i], fighters[i], dt);
+            RenderCamera(dt);
+            RenderArenaAtmosphere(dt);
             RenderProjectiles(dt);
             RenderSparks(dt);
             RenderGhosts(dt);
-            flash = Mathf.Max(0, flash - dt * .9f);
-            flashOverlay.enabled = flash > 0;
-            flashOverlay.color = new Color(1, .97f, .83f, flash);
-            flashOverlay.transform.position = new Vector3(sceneCamera.transform.position.x, sceneCamera.transform.position.y, 0);
-            flashOverlay.transform.localScale = new Vector3(sceneCamera.orthographicSize * sceneCamera.aspect * 2, sceneCamera.orthographicSize * 2, 1);
+            shade = Mathf.MoveTowards(shade, 0, dt * 1.15f);
+            stageShade.enabled = shade > 0;
+            if (stageShade.enabled)
+            {
+                stageShade.color = new Color(.045f, .065f, .16f, shade);
+                stageShade.transform.position = new Vector3(sceneCamera.transform.position.x, sceneCamera.transform.position.y, 0);
+                stageShade.transform.localScale = new Vector3(sceneCamera.orthographicSize * sceneCamera.aspect * 2, sceneCamera.orthographicSize * 2, 1);
+            }
             RenderDebug();
         }
 
         void RenderCamera(float dt)
         {
             float separation = Mathf.Abs(battle.Fighters[0].X - battle.Fighters[1].X);
-            float targetZoom = Mathf.Clamp(1280f / (separation + 740), 1, 1.12f);
+            float targetZoom = Mathf.Clamp(1280f / (separation + 710), 1, 1.25f);
+            impactZoom = Mathf.MoveTowards(impactZoom, 0, dt * .24f);
+            float punch = impactZoom * Mathf.InverseLerp(760, 300, separation);
             float targetX = (battle.Fighters[0].X + battle.Fighters[1].X) * .5f;
             float aspect = Mathf.Max(.1f, sceneCamera.aspect);
             float baseSize = Mathf.Max(360, 640 / aspect);
-            float halfView = baseSize * aspect / targetZoom;
+            // Pull back as a jumper approaches the HUD, including a home-stage jump.
+            float highest = Mathf.Max(battle.Fighters[0].Y,battle.Fighters[1].Y) + World.BodyHeight;
+            float headroomZoom = Mathf.Max(1f,(World.FloorY - 116f) / highest);
+            targetZoom = Mathf.Min(targetZoom,headroomZoom);
+            float halfView = baseSize * aspect / Mathf.Min(targetZoom + punch,headroomZoom);
             targetX = Mathf.Clamp(targetX, Mathf.Min(640, halfView), Mathf.Max(640, 1280 - halfView));
             zoom = Mathf.Lerp(zoom, targetZoom, 1 - Mathf.Exp(-dt * 3));
             cameraX = Mathf.Lerp(cameraX, targetX, 1 - Mathf.Exp(-dt * 4));
             shake = Mathf.Max(0, shake - dt * 35);
             float shakeX = Mathf.Sin(clock * 183) * shake, shakeY = Mathf.Cos(clock * 227) * shake * .5f;
-            sceneCamera.orthographicSize = baseSize / zoom;
+            float framing = Mathf.Min(zoom + punch,headroomZoom);
+            sceneCamera.orthographicSize = baseSize / framing;
             // Zoom about the floor so grounded feet stay at screen Y=570,
             // leaving the fixed touch-control area clear.
-            float centerY = Floor + (baseSize - Floor) / zoom;
-            sceneCamera.transform.position = new Vector3(cameraX + shakeX, centerY + shakeY, -10);
+            float centerY = Floor + (baseSize - Floor) / framing;
+            Vector2 center=new Vector2(cameraX+shakeX,centerY+shakeY);
+            // The simulation tracks feet. Frame the rendered poses after motion, including
+            // the bow at full draw, a boss's scale, and a rotated KO or victory pose.
+            Bounds poses=fighters[0].Body.bounds;
+            poses.Encapsulate(fighters[1].Body.bounds);
+            foreach(var visual in fighters)
+            {
+                if(visual.HeldBall.enabled)poses.Encapsulate(visual.HeldBall.bounds);
+                if(visual.CaptainCrest!=null && visual.CaptainCrest.enabled)poses.Encapsulate(visual.CaptainCrest.bounds);
+            }
+            Rect play=PoseViewport();
+            float height=Mathf.Max(sceneCamera.orthographicSize,poses.size.x/(2*aspect*play.width),poses.size.y/(2*play.height));
+            sceneCamera.orthographicSize=height;
+            center.x=FitPoseAxis(center.x,poses.min.x,poses.max.x,height*aspect,play.xMin,play.xMax);
+            center.y=FitPoseAxis(center.y,poses.min.y,poses.max.y,height,play.yMin,play.yMax);
+            sceneCamera.transform.position=new Vector3(center.x,center.y,-10);
             // Fill wide phones and tablets, including safe-area margins and camera shake.
             float halfHeight=sceneCamera.orthographicSize;float halfWidth=halfHeight*aspect;
             float coverWidth=2*(halfWidth+Mathf.Abs(sceneCamera.transform.position.x-640)+16);
@@ -455,21 +489,42 @@ namespace ClubClash
             stage.transform.localScale=new Vector3(Mathf.Max(1280,coverWidth)/stage.sprite.rect.width,Mathf.Max(720,coverHeight)/stage.sprite.rect.height,1);
         }
 
+        static Rect PoseViewport()
+        {
+            var safe=GameController.FitDesignViewport(Screen.safeArea);
+            float scale=safe.width/1280f;
+            return Rect.MinMaxRect((safe.xMin+12*scale)/Screen.width,(safe.yMin+12*scale)/Screen.height,
+                (safe.xMax-12*scale)/Screen.width,(safe.yMax-102*scale)/Screen.height);
+        }
+
+        static float FitPoseAxis(float center,float low,float high,float half,float minView,float maxView)
+        {
+            return Mathf.Clamp(center,high-(2*maxView-1)*half,low-(2*minView-1)*half);
+        }
+
         void RenderFighter(Fighter f, FighterVisual v, float dt)
         {
             bool teacher = f.Club.Id == "teacher";
             string state = f.Animation;
-            if (teacher) state = "idle";
+            if (teacher && f.Hp>0) state = "idle";
             else if (f.Hp <= 0 || state == "down") state = "ko";
             else if ((battle.Phase == BattlePhase.RoundOver || battle.Phase == BattlePhase.MatchOver) && battle.RoundWinner == f.Index) state = "win";
             else if (state == "jump" && f.Vy < 0) state = "fall";
-            if (v.State != state) { v.State = state; v.StateAge = 0; }
+            if (v.State != state) { v.State = state; v.StateAge = 0; v.FinaleStep=0; }
             v.StateAge += dt;
+            v.Root.localScale=Vector3.one*f.BodySize;
             v.Root.position = new Vector3(Mathf.Round(f.X), Mathf.Round(Floor + f.Y), 0);
             v.Body.flipX = f.Facing < 0;
             Sprite[] atlas = Atlas(f.Club.Id);
-            if (atlas != null) v.Body.sprite = atlas[Mathf.Clamp(AnimationFrame(f, state, v.StateAge), 0, atlas.Length - 1)];
-            v.Body.transform.localScale = Vector3.one * (bodyScales.TryGetValue(f.Club.Id, out float bodyScale) ? bodyScale : 1);
+            ClubMotion motion = ClubMotion.For(f.Club.Id);
+            if (atlas != null)
+            {
+                int frame=Mathf.Clamp(AnimationFrame(f,state,v.StateAge,motion),0,atlas.Length-1);
+                v.Body.sprite=atlas[frame];
+            }
+            ApplyBodyMotion(f, v, motion, bodyScales.TryGetValue(f.Club.Id, out float bodyScale) ? bodyScale : 1);
+            if(state=="win")VictoryPose(f,v,dt);
+            if(teacher && f.Hp<=0){v.Body.transform.localRotation=Quaternion.Euler(0,0,65*Mathf.Clamp01(v.StateAge*4));}
             v.Body.color = f.IsPoisoned && f.Flash > 0 ? new Color(.72f, 1, .59f) :
                 teacher && f.Flash > 0 ? new Color(1, .67f, .54f) :
                 f.Hitstun > 0 && Mathf.FloorToInt(v.StateAge * 26) % 2 == 0 ? new Color(1, .57f, .48f) : Color.white;
@@ -492,6 +547,11 @@ namespace ClubClash
                     v.Stars[i].sortingOrder = Mathf.Sin(a) > 0 ? 9 : 21;
                 }
             }
+            if(v.CaptainCrest!=null && f.Captain)
+            {
+                v.CaptainCrest.enabled=f.Hp>0;
+                v.CaptainCrest.transform.localPosition=new Vector3(-27*f.Facing,174+3*Mathf.Sin(clock*3),0);
+            }
             RenderAttack(f, v);
             RenderHeldBall(f, v);
             RenderFighterEffects(f, v, dt);
@@ -500,7 +560,8 @@ namespace ClubClash
         void RenderFighterEffects(Fighter f, FighterVisual v, float dt)
         {
             v.TrailClock += dt; v.DustClock += dt; v.PoisonClock += dt;
-            if (battle.Mode != BattleMode.Practice && v.TrailClock > .055f && (Mathf.Abs(f.Vx) > 140 || (f.Attack != null && f.Attack.Button == "b" && f.Attack.Move.Lunge > 0)))
+            bool signatureTravel = f.Attack != null && f.Attack.Signature && f.Attack.Elapsed >= f.Attack.Move.Startup && f.Attack.Elapsed < f.Attack.Move.Startup + .18f;
+            if (v.TrailClock > .055f && (signatureTravel || battle.Mode != BattleMode.Practice && (Mathf.Abs(f.Vx) > 140 || (f.Attack != null && f.Attack.Button == "b" && f.Attack.Move.Lunge > 0))))
             {
                 v.TrailClock = 0;
                 CaptureGhost(v.Body, Hex(f.Club.Color));
@@ -531,13 +592,23 @@ namespace ClubClash
             // Their extracted contact poses contain no second departing ball.
         }
 
-        static int AnimationFrame(Fighter f, string state, float age)
+        static int AnimationFrame(Fighter f, string state, float age, ClubMotion motion)
         {
             if (f.Attack != null && (state.StartsWith("attack", StringComparison.Ordinal) || state == "airA" || state == "airB"))
             {
                 AttackState a = f.Attack;
+                // The held ball is extracted from frame 16. Keep that pose and
+                // its prop together throughout a ball club's windup.
+                if (a.Signature && a.Move.Kind != "bike" && !BallArtProfile.UsesBall(f.ClubId) && a.Elapsed < a.Move.Startup * .35f)
+                    return 14;
                 if (f.Club.Id == "home" && a.Air && a.Button == "b")
                     return a.Elapsed < a.Move.Startup ? 12 : a.Elapsed < a.Move.Startup + a.Move.Active ? 13 : 7;
+                if (a.Air && a.Button == "a")
+                {
+                    if (a.Elapsed < a.Move.Startup) return 6;
+                    return a.Elapsed < a.Move.Startup + a.Move.Active + (a.Total - a.Move.Startup - a.Move.Active) * .34f
+                        ? motion.AirPose : 7;
+                }
                 if (a.Move.Kind == "bike") return f.IsBicycling ? 17 : a.Elapsed < a.Move.Startup ? 16 : 18;
                 int start = a.Button == "b" ? 16 : 10 + Mathf.Clamp(a.Combo, 0, 2) * 2;
                 float elapsed = a.Elapsed;
@@ -553,20 +624,33 @@ namespace ClubClash
             }
             switch (state)
             {
-                case "run": return 8 + Mathf.FloorToInt(age * 5) % 2;
+                case "run":
+                    if (motion.Steps == Footwork.Stride && f.Vx * f.Facing > 0)
+                        return 2 + Mathf.FloorToInt(age * Mathf.Clamp(Mathf.Abs(f.Vx) / 32, 6, 14)) % 4;
+                    return 8 + Mathf.FloorToInt(age / (motion.Beat * .44f)) % 2;
                 case "jump": return 6;
                 case "fall": return 7;
                 case "guard": return 8 + Mathf.FloorToInt(age * 4) % 2;
                 case "hurt": return 19 + Mathf.Min(1, Mathf.FloorToInt(age * 9));
-                case "win": return 21 + Mathf.FloorToInt(age * 4) % 2;
+                case "win": return ClubFinale.For(f.ClubId).Frame(age);
                 case "ko": return 23;
-                default: return Mathf.FloorToInt(age * 4) % 2;
+                default: return IdleFrame(age, motion);
             }
         }
 
         void RenderAttack(Fighter f, FighterVisual v)
         {
             AttackState a = f.Attack;
+            if (a != null && a.Signature)
+            {
+                RenderSignatureStroke(f, v.Trail, a);
+                return;
+            }
+            if (a != null && a.Button == "a" && a.Move.Projectile == null)
+            {
+                RenderLightTrail(f, v.Trail, a);
+                return;
+            }
             bool active = a != null && a.Move.Projectile == null && a.Move.Kind != "bike" && a.Elapsed >= a.Move.Startup && a.Elapsed < a.Move.Startup + a.Move.Active;
             v.Trail.enabled = active;
             if (!active) return;
@@ -592,7 +676,11 @@ namespace ClubClash
             if (!show) return;
             BallArtProfile ball = ballArt[f.Club.Id];
             v.HeldBall.sprite = ball.Sprite;
-            v.HeldBall.transform.localPosition = new Vector3(f.Facing * ball.WindupPosition.x, ball.WindupPosition.y, 0);
+            Vector3 anchor = new Vector3(f.Facing * ball.WindupPosition.x, ball.WindupPosition.y, 0);
+            Transform body = v.Body.transform;
+            float scale = bodyScales[f.ClubId];
+            v.HeldBall.transform.localPosition = body.localPosition + body.localRotation * Vector3.Scale(anchor, body.localScale / scale);
+            v.HeldBall.transform.localRotation = body.localRotation;
             v.HeldBall.transform.localScale = Vector3.one * (ball.WorldDiameter / Mathf.Max(ball.Sprite.rect.width, ball.Sprite.rect.height));
             v.HeldBall.flipX = f.Facing < 0; v.HeldBall.color = v.Body.color;
         }
@@ -629,12 +717,14 @@ namespace ClubClash
                 v.Body.transform.localRotation = Quaternion.Euler(0, 0, kind == "arrow" || kind == "shuttle" || kind == "water" ? angle : clock * (p.Vx > 0 ? -370 : 370));
                 v.Body.color = kind == "note" || kind == "paint" || kind == "ink" ? Hex(p.Color) : Color.white;
                 Color color = Hex(p.Color); color.a = .3f;
+                v.Trail.sprite = streakSprite;
                 v.Trail.color = color;
                 float length = Mathf.Clamp(new Vector2(p.Vx, p.Vy).magnitude * .085f, 20, 76);
                 v.Trail.transform.localScale = new Vector3(length / 64, Mathf.Max(3, p.Radius * .6f) / 16, 1);
                 Vector2 direction = new Vector2(p.Vx, p.Vy).normalized;
                 v.Trail.transform.localPosition = new Vector3(-direction.x * length * .45f, -direction.y * length * .45f, 0);
                 v.Trail.transform.localRotation = Quaternion.Euler(0, 0, angle);
+                if (p.Signature) RenderSignatureWake(v, p, direction, angle);
                 if (v.Id != p.Id) { v.Id = p.Id; v.Samples = 0; }
                 if (dt > 0)
                 {
@@ -664,29 +754,37 @@ namespace ClubClash
 
         void ReceiveEvents()
         {
+            Vector2? knockoutContact = null;
             foreach (BattleEvent e in battle.Events)
             {
                 if (e.Id <= lastEventId) continue;
                 lastEventId = e.Id;
+                if (e.Type == "signature") arenaEnergy = 1;
                 sound.Play(e);
-                if (e.Type == "hit")
+                if (e.Type == "signature") SignatureWindup(e);
+                else if(e.Type=="ember") Burst(e.X,Floor+e.Y,new Color(1,.30f,.06f),7,.8f);
+                else if (e.Type == "clubtrait") AbilityFlourish(e);
+                else if (e.Type == "resist") CardResistance(e);
+                else if (e.Type == "attackcard") CardImpact(e);
+                else if (e.Type == "charm") CharmImpact(e);
+                else if (e.Type == "attack" && e.Button == "b" && !e.Signature &&
+                         battle.Fighters[e.Owner].Level >= ClubTraining.TrailLevel)
+                    TrainingTrail(e);
+                else if (e.Type == "justguard") JustGuardBurst(e);
+                else if (e.Type == "hit")
                 {
-                    Impact(e);
+                    bool knockout = battle.Fighters[e.Target].Hp <= 0;
+                    Vector2 contact = new Vector2(e.X - FacingAtImpact(e) * 19, Floor + e.Y);
+                    Impact(e, contact, knockout);
+                    if (knockout) knockoutContact = contact;
                 }
                 else if (e.Type == "block")
                 {
-                    Color color = e.Target >= 0 && battle.Fighters[e.Target].Club.Item ? new Color(.57f, .89f, 1) : new Color(1, .84f, .55f);
-                    Burst(e.X, Floor + e.Y, color, 8, .65f);
-                    EmitFx(smallRingSprite, e.X, Floor + e.Y, color, .16f, new Vector2(.48f, .7f), Vector2.zero, 0, .4f, 0, 0, 22);
-                    shake = Mathf.Max(shake, 2);
+                    ShieldImpact(e, false);
                 }
                 else if (e.Type == "guardbreak")
                 {
-                    Color color = new Color(1, .73f, .26f);
-                    Burst(e.X, Floor + e.Y, color, 18, 1.2f);
-                    EmitFx(smallRingSprite, e.X, Floor + e.Y, color, .25f, Vector2.one * .65f, Vector2.zero, 0, 1.5f, 0, 0, 22);
-                    EmitFx(impactSprite, e.X, Floor + e.Y, Color.white, .13f, Vector2.one * 1.0f, Vector2.zero, 0, .6f);
-                    shake = Mathf.Max(shake, 8);
+                    ShieldImpact(e, true);
                 }
                 else if (e.Type == "jump" && e.Owner >= 0) GroundDust(battle.Fighters[e.Owner].X, 5, battle.Fighters[e.Owner].Facing);
                 else if (e.Type == "projectile")
@@ -711,10 +809,9 @@ namespace ClubClash
                         Fighter loser = battle.Fighters[1 - winner];
                         if (loser.Hp <= 0)
                         {
-                            Burst(loser.X, Floor + loser.Y + 75, new Color(1, .82f, .42f), 22, 1.5f);
-                            EmitFx(smallRingSprite, loser.X, Floor + loser.Y + 75, Color.white, .29f, Vector2.one * .75f, Vector2.zero, 0, 2);
-                            GroundDust(loser.X, 7, loser.Facing);
-                            shake = Mathf.Max(shake, 10); flash = Mathf.Max(flash, .12f);
+                            if(battle.SignatureKO){shade=.58f;impactZoom=.11f;}
+                            KnockoutImpact(loser, battle.Fighters[winner],
+                                knockoutContact ?? new Vector2(loser.X, Floor + loser.Y + 86));
                         }
                         Fighter victor = battle.Fighters[winner];
                         for (int n = 0; n < 7; n++)
@@ -725,40 +822,30 @@ namespace ClubClash
             }
         }
 
-        void Impact(BattleEvent e)
+        void Impact(BattleEvent e, Vector2 contact, bool knockout)
         {
             string kind = ResolveProjectileKind(e.Kind, e.Owner);
-            Color color = e.Damage >= 18 ? new Color(1, .78f, .29f) : new Color(1, .96f, .72f);
-            float strength = e.Damage >= 18 ? 1.2f : .8f;
-            float y = Floor + e.Y;
+            Color color = Hex(battle.Fighters[e.Owner].Club.Color);
+            float x = contact.x, y = contact.y;
+            if (e.Signature) SignatureContact(e, contact, color);
+            else DrawContact(e, x, y, color, knockout);
             bool liquid = kind == "water" || kind == "swim" || kind == "paint" || kind == "ink" || kind == "brush";
             if (liquid)
             {
                 color = kind == "water" || kind == "swim" ? new Color(.4f, .86f, 1) : Hex(e.Owner >= 0 ? battle.Fighters[e.Owner].Club.Color : "#ffffff");
-                Liquid(e.X, y, color, 13);
-                EmitFx(smallRingSprite, e.X, y, color, .24f, Vector2.one * .6f, Vector2.zero, 0, 1.2f);
+                Liquid(x, y, color, 9);
             }
             else if (kind == "flask")
             {
-                PoisonBurst(e.X, y, 9);
-                Liquid(e.X, y, new Color(.55f, 1, .33f), 9);
-                for (int i = 0; i < 6; i++) EmitFx(shardSprite, e.X, y, new Color(.7f, .96f, 1), .32f,
+                PoisonBurst(x, y, 5);
+                Liquid(x, y, new Color(.55f, 1, .33f), 6);
+                for (int i = 0; i < 5; i++) EmitFx(shardSprite, x, y, new Color(.7f, .96f, 1), .32f,
                     Vector2.one * .8f, new Vector2(Mathf.Sin(i * 2.4f) * 180, 80 + i * 15), 450, -.3f, i * 55, 130);
             }
-            else
-            {
-                bool weapon = kind == "slash" || kind == "swing" || kind == "thrust" || kind == "fan";
-                if (weapon) color = new Color(.61f, .9f, 1);
-                Burst(e.X, y, color, e.Damage >= 18 ? 16 : 11, strength);
-                EmitFx(impactSprite, e.X, y, Color.white, .12f, Vector2.one * (weapon ? .8f : 1), Vector2.zero, 0, .5f, weapon ? 30 : 0);
-                EmitFx(smallRingSprite, e.X, y, color, .19f, new Vector2(.45f, .45f), Vector2.zero, 0, 1.1f);
-                if (weapon) EmitFx(streakSprite, e.X, y, Color.white, .13f, new Vector2(1.1f, .25f), Vector2.zero, 0, -.1f, 35);
-                if (kind == "note") for (int i = 0; i < 3; i++) EmitFx(ProjectileSprite("note"), e.X, y, new Color(1, .55f, .88f), .35f,
+            else if (kind == "note")
+                for (int i = 0; i < 3; i++) EmitFx(ProjectileSprite("note"), x, y, new Color(1, .55f, .88f), .35f,
                     Vector2.one * .28f, new Vector2((i - 1) * 100, 90 + i * 20), 200, -.2f, (i - 1) * 25, 60);
-            }
-            DamageNumber(e.Target, e.Damage, liquid || kind == "flask" ? color : new Color(1, .95f, .65f));
-            shake = Mathf.Max(shake, e.Damage >= 18 ? 6 : 3.3f);
-            if (e.Damage >= 24) flash = Mathf.Max(flash, .055f);
+            DamageNumber(e.Target, e.Damage, Color.Lerp(color, Color.white, .65f));
         }
 
         void PoisonBurst(float x, float y, int count = 7)
@@ -795,7 +882,7 @@ namespace ClubClash
             if (target < 0 || target >= battle.Fighters.Length || damage <= 0) return;
             Fighter f = battle.Fighters[target];
             EmitFx(NumberSprite(Mathf.RoundToInt(damage)), f.X + Mathf.Sin(clock * 13) * 12, Floor + f.Y + 197, color,
-                .55f, Vector2.one * 2.3f, new Vector2(0, 48), 75, -.15f, 0, 0, 28);
+                .55f, Vector2.one * 3, new Vector2(0, 58), 75, -.15f, 0, 0, 28);
         }
 
         void Burst(float x, float y, Color color, int count, float strength)
@@ -855,6 +942,7 @@ namespace ClubClash
                 ghost.Renderer.enabled = true; ghost.Renderer.sprite = body.sprite;
                 ghost.Renderer.flipX = body.flipX;
                 ghost.Renderer.transform.position = body.transform.position;
+                ghost.Renderer.transform.rotation = body.transform.rotation;
                 ghost.Renderer.transform.localScale = body.transform.lossyScale;
                 ghost.Color = new Color(color.r, color.g, color.b, .19f);
                 break;
@@ -964,13 +1052,6 @@ namespace ClubClash
             {
                 float d = new Vector2(x - 31.5f, y - 31.5f).magnitude;
                 return d > 25 && d < 29 ? Color.white : clear;
-            });
-            impactSprite = PixelSprite(64, 64, (x, y) =>
-            {
-                float dx = x - 31.5f, dy = y - 31.5f;
-                float angle = Mathf.Atan2(dy, dx);
-                float boundary = 12 + 17 * Mathf.Pow(Mathf.Abs(Mathf.Cos(angle * 4)), 5);
-                return dx * dx + dy * dy < boundary * boundary ? Color.white : clear;
             });
             streakSprite = PixelSprite(64, 16, (x, y) =>
             {
